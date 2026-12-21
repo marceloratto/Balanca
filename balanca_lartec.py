@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
 """
 Balança Lartec · leitura direta por Bluetooth, sem o app OKOK
-Script para o Pythonista 3 no iPhone.        Versão 1.2  (15/12/2026)
+Script para o Pythonista 3 no iPhone.        Versão 1.3  (21/12/2026)
 
 COMO USAR
   1. Rode este script (botão ▶). Na primeira vez, permita o Bluetooth para o Pythonista.
-  2. Suba na balança. O peso aparece ao vivo e, quando estabiliza, é salvo sozinho.
+  2. Suba na balança. O peso aparece ao vivo. Quando estabiliza, toque em Salvar.
+     Nada é gravado sem você tocar no botão. O botão Sair fecha tudo.
   3. O histórico fica no arquivo  pesos.csv,  na mesma pasta deste script
      (abre no Excel/Numbers e pode ser importado na página "Balança Lartec").
   4. Opcional: ligue "Enviar ao app Saúde". Cada pesagem salva chama o atalho
      "Registrar Peso" (app Atalhos), que grava o peso no Saúde.
 
-NOVIDADE DA 1.2
-  Pesar e dar o mesmo peso do dia anterior também é gravado. O aviso "já salvo" só
-  aparece se houver de fato uma pesagem gravada hoje.
+NOVIDADE DA 1.3
+  Não grava mais sozinho: toda pesagem só é gravada ao tocar em Salvar (mesmo que o
+  peso seja igual ao do dia anterior). Botão Sair, que para o Bluetooth e fecha a tela.
 
 COMO FUNCIONA
   A balança (compatível com o app OKOK International) não precisa de conexão: ela
@@ -39,7 +40,7 @@ except ImportError:                     # fora do iPhone (testes)
     ui = None
     console = None
 
-VERSAO = '1.2'
+VERSAO = '1.3'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ARQUIVO = os.path.join(PASTA, 'pesos.csv')
 CONFIG = os.path.join(PASTA, 'balanca_config.json')
@@ -123,23 +124,15 @@ def decodificar(dados):
 # ════════════════════════════════════════════════════════════════════
 
 class Sessao(object):
-    """Decide o que fazer com cada leitura.
+    """Decide o que mostrar a cada leitura. Nada é gravado sozinho: o peso estável
+    fica pendente e só é gravado quando o usuário toca em "Salvar".
 
-    1. Peso estável depois de uma medição em andamento (peso instável): grava na
-       hora, mesmo que seja igual ao da pesagem anterior.
-    2. Peso estável sem a medição ter sido captada: pode ser uma pesagem nova ou o
-       último peso, que a balança volta a anunciar ao acordar.
-         - já há pesagem de hoje com esse peso: 'repetido'
-         - peso diferente do último gravado: é pesagem nova; grava sozinho depois
-           de ESPERA segundos, se nenhuma medição começar nesse meio-tempo
-         - exatamente igual ao último (de outro dia), ou muito diferente dele: não
-           dá para saber; a tela oferece o botão "Salvar"
+    A sessão só distingue, para o aviso na tela, se a medição em andamento (peso
+    instável) foi vista antes do peso estável ('nova') ou não ('antigo': pode ser o
+    último peso, que a balança volta a anunciar ao acordar).
 
-    Retornos de processar(): 'vazia', 'medindo', 'salvar', 'repetido',
-                             'confirmando', 'antigo'
+    Retornos de processar(): 'vazia', 'medindo', 'nova', 'antigo', 'repetido'
     """
-    ESPERA = 6.0            # segundos até gravar um peso cuja medição não foi captada
-    DIFERENCA_MAX = 3.0     # kg; acima disso pode ser outra pessoa: pede confirmação
 
     def __init__(self, ultimo_salvo=None, salvo_em=0.0):
         self.armado = False
@@ -147,8 +140,7 @@ class Sessao(object):
         self.salvo_em = salvo_em
         self.pendente = None         # leitura que o botão "Salvar" grava
         self.pendente_em = None      # quando ela apareceu
-        self.auto = False            # gravar a pendente sozinho após ESPERA
-        self.ignorar = None          # peso que o usuário acabou de apagar
+        self.nova = False            # a medição dela foi captada
         self._recentes = []          # (t, kg) — para formatos sem indicação de estabilidade
 
     def _estavel_sem_flag(self, kg, agora):
@@ -159,63 +151,36 @@ class Sessao(object):
                 and agora - self._recentes[0][0] >= 1.5)
 
     def _limpar(self):
-        self.pendente, self.pendente_em, self.auto = None, None, False
-
-    def _salvo_hoje(self, agora):
-        dia = datetime.date.fromtimestamp
-        return bool(self.salvo_em) and (dia(self.salvo_em) == dia(agora)
-                                        or 0 <= agora - self.salvo_em < 600)
-
-    def _repetido(self, kg, agora):
-        """Mesma pesagem ainda sendo anunciada ou medida de novo logo em seguida."""
-        return (self.ultimo_salvo is not None and 0 <= agora - self.salvo_em < 90
-                and abs(kg - self.ultimo_salvo) < 0.5)
+        self.pendente, self.pendente_em, self.nova = None, None, False
 
     def processar(self, leitura, agora):
         kg = leitura['kg']
         estavel = leitura['estavel'] if leitura['tem_flag'] else self._estavel_sem_flag(kg, agora)
         if kg < 2.0:
-            self.auto = False        # era o peso antigo; o botão continua disponível
-            return 'vazia'
+            return 'vazia'           # desceu da balança: o botão Salvar continua
         if not estavel:
             self.armado = True
-            self.ignorar = None
             self._limpar()
             return 'medindo'
-        if self.armado:
-            self.armado = False
-            self._limpar()
-            if self._repetido(kg, agora):
-                return 'repetido'
-            self.confirmar(kg, agora)
-            return 'salvar'
-        dif = None if self.ultimo_salvo is None else abs(kg - self.ultimo_salvo)
-        if self._repetido(kg, agora) or (dif is not None and dif < 0.05 and self._salvo_hoje(agora)):
-            self._limpar()
+        # a pesagem que acabou de ser salva continua sendo anunciada
+        if (self.pendente is None and self.ultimo_salvo is not None
+                and 0 <= agora - self.salvo_em < 120 and abs(kg - self.ultimo_salvo) < 0.05):
             return 'repetido'
         if self.pendente is None or abs(self.pendente['kg'] - kg) >= 0.005:
             self.pendente_em = agora
+            self.nova = self.armado
+        self.armado = False
         self.pendente = leitura
-        apagado = self.ignorar is not None and abs(kg - self.ignorar) < 0.05
-        self.auto = dif is not None and 0.005 <= dif <= self.DIFERENCA_MAX and not apagado
-        return 'confirmando' if self.auto else 'antigo'
-
-    def vencida(self, agora):
-        """True quando a leitura pendente já pode ser gravada sozinha."""
-        return (self.auto and self.pendente is not None
-                and agora - self.pendente_em >= self.ESPERA)
+        return 'nova' if self.nova else 'antigo'
 
     def confirmar(self, kg, agora):
         self._limpar()
-        self.ignorar = None
         self.ultimo_salvo = kg
         self.salvo_em = agora
 
-    def apagou(self, ultimo_salvo, salvo_em, kg_apagado):
-        """Pesagem apagada na lista: não gravar de novo se a balança ainda a anuncia."""
+    def apagou(self, ultimo_salvo, salvo_em, kg_apagado=None):
         self._limpar()
         self.ultimo_salvo, self.salvo_em = ultimo_salvo, salvo_em
-        self.ignorar = kg_apagado
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -557,11 +522,12 @@ class App(ui.View if ui else object):
         self.sw_saude.value = bool(self.cfg.get('saude'))
         self.sw_saude.action = self.mudar_saude
         self.btn_grafico = _botao('Gráfico', self.mostrar_grafico)
-        self.btn_exportar = _botao('Exportar CSV', self.exportar)
+        self.btn_exportar = _botao('Exportar', self.exportar)
         self.btn_diag = _botao('Diagnóstico', self.mostrar_diagnostico)
+        self.btn_sair = _botao('Sair', self.sair, CARD, VERMELHO)
         for v in (self.lbl_status, self.lbl_peso, self.lbl_info, self.btn_salvar,
                   self.lbl_resumo, self.tabela, self.lbl_saude, self.sw_saude,
-                  self.btn_grafico, self.btn_exportar, self.btn_diag):
+                  self.btn_grafico, self.btn_exportar, self.btn_diag, self.btn_sair):
             self.add_subview(v)
         self.atualizar_lista()
 
@@ -588,8 +554,8 @@ class App(ui.View if ui else object):
         self.tabela.frame = (0, y, w, base - y - 52)
         self.lbl_saude.frame = (m, base - 42, w - 2 * m - 60, 32)
         self.sw_saude.frame = (w - m - 51, base - 41, 51, 31)
-        bw = (w - 2 * m - 16) / 3.0
-        for i, b in enumerate((self.btn_grafico, self.btn_exportar, self.btn_diag)):
+        bw = (w - 2 * m - 24) / 4.0
+        for i, b in enumerate((self.btn_grafico, self.btn_exportar, self.btn_diag, self.btn_sair)):
             b.frame = (m + i * (bw + 8), base, bw, 44)
 
     # ── eventos do Bluetooth ────────────────────────────────────────
@@ -626,26 +592,26 @@ class App(ui.View if ui else object):
         self.btn_salvar.hidden = self.sessao.pendente is None
         if self.sessao.pendente is not None:
             self.btn_salvar.title = 'Salvar %s kg' % fmt_kg(self.sessao.pendente['kg'])
+        p = self.sessao.pendente
         if acao == 'vazia':
-            self.lbl_peso.text, self.lbl_peso.text_color = '--,-- kg', APAGADO
-            self.lbl_info.text, self.lbl_info.text_color = 'Balança acordada — suba nela', APAGADO
+            if p is None:
+                self.lbl_peso.text, self.lbl_peso.text_color = '--,-- kg', APAGADO
+                self.lbl_info.text, self.lbl_info.text_color = 'Balança acordada — suba nela', APAGADO
         elif acao == 'medindo':
             self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', TINTA
             self.lbl_info.text, self.lbl_info.text_color = 'Medindo… fique parado', AMARELO
-        elif acao == 'salvar':
-            self._gravar(leitura, time.time())
+        elif acao == 'nova':
+            self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', TINTA
+            self.lbl_info.text, self.lbl_info.text_color = 'Peso estável. Toque em Salvar.', AMARELO
+        elif acao == 'antigo':
+            self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', APAGADO
+            self.lbl_info.text = 'Pode ser o peso anterior guardado na balança.\nSe acabou de pesar, toque em Salvar.'
+            self.lbl_info.text_color = APAGADO
         elif acao == 'repetido':
             self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', VERDE
             self.lbl_info.text = '✓ Salvo às ' + time.strftime(
                 '%H:%M', time.localtime(self.sessao.salvo_em))
             self.lbl_info.text_color = VERDE
-        elif acao == 'confirmando':
-            self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', TINTA
-            self.lbl_info.text, self.lbl_info.text_color = 'Confirmando a pesagem…', AMARELO
-        elif acao == 'antigo':
-            self.lbl_peso.text, self.lbl_peso.text_color = fmt_kg(kg) + ' kg', APAGADO
-            self.lbl_info.text = 'Ainda não salvo. Acabou de pesar? Toque em Salvar.\nSenão, suba na balança.'
-            self.lbl_info.text_color = APAGADO
         self.atualizar_status()
 
     def _gravar(self, leitura, instante, origem=''):
@@ -664,12 +630,14 @@ class App(ui.View if ui else object):
 
     def salvar_manual(self, sender):
         if self.sessao.pendente:
-            self._gravar(self.sessao.pendente, self.sessao.pendente_em, ' (manual)')
+            self._gravar(self.sessao.pendente, time.time(), ' (manual)')
+
+    def sair(self, sender):
+        ble_parar()
+        self.close()
 
     # ── atualizações periódicas ─────────────────────────────────────
     def update(self):
-        if self.sessao.vencida(time.time()):
-            self._gravar(self.sessao.pendente, self.sessao.pendente_em, ' (medição não captada)')
         self.atualizar_status()
 
     def atualizar_status(self):
