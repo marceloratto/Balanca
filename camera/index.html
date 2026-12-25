@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" href="icone-192.png">
-<link rel="stylesheet" href="estilo.css?v=4">
+<link rel="stylesheet" href="estilo.css?v=5">
 </head>
 <body>
 
@@ -30,9 +30,10 @@
     <div id="grade" hidden></div>
     <div id="nivel" hidden><i></i><b></b><i></i><span></span></div>
     <div id="clarao"></div>
+    <div id="pessoas" aria-hidden="true"></div>
     <div id="alto"><div id="faixaVoz" role="status" hidden></div><div id="gravando" hidden></div><button id="bAngulo" hidden></button></div>
     <div id="numero" aria-live="assertive" hidden></div>
-    <div id="baixo"><div id="aviso" role="status" hidden><span></span><button id="bAnotar">Anotar</button></div><div id="zooms"></div></div>
+    <div id="baixo"><div id="aviso" role="status" hidden><span></span><button id="bAnotar">Anotar</button></div><div id="lentes"><div id="zooms"></div><button id="bEnquadrar" hidden>Aproximar</button></div></div>
     <div id="semCamera" hidden><b id="scTitulo"></b><p id="scTexto"></p><button class="grande" id="scTentar">Tentar de novo</button><button class="outro" id="scIphone">Usar a câmera do iPhone</button></div>
   </div>
   <div class="controles">
@@ -105,15 +106,16 @@
 <input type="file" id="arqLogo" accept="image/*" hidden>
 <input type="file" id="arqCopia" accept=".json,application/json" hidden>
 
-<script src="dados.js?v=4"></script>
-<script src="medir.js?v=4"></script>
-<script src="carimbo.js?v=4"></script>
-<script src="tela.js?v=4"></script>
-<script src="camera.js?v=4"></script>
-<script src="voz.js?v=4"></script>
-<script src="editor.js?v=4"></script>
-<script src="fotos.js?v=4"></script>
-<script src="relatorio.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="dados.js?v=5"></script>
+<script src="medir.js?v=5"></script>
+<script src="carimbo.js?v=5"></script>
+<script src="tela.js?v=5"></script>
+<script src="camera.js?v=5"></script>
+<script src="enquadrar.js?v=5"></script>
+<script src="voz.js?v=5"></script>
+<script src="editor.js?v=5"></script>
+<script src="fotos.js?v=5"></script>
+<script src="relatorio.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

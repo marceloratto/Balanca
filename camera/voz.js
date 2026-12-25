@@ -2,7 +2,7 @@
 // Comandos de voz: "cozinha", "foto", "observação infiltração no teto", "não conforme", "obra Casa do Lago"…
 
 const Voz = window.SpeechRecognition || window.webkitSpeechRecognition;
-const DISPARO = ['foto', 'fotos', 'valendo', 'xis'], OBS = ['observacao', 'observacoes', 'obs', 'anotar', 'anota', 'anotacao'], LUGAR = ['comodo', 'comodos', 'ambiente'];
+const DISPARO = ['foto', 'fotos', 'valendo', 'xis'], OBS = ['observacao', 'observacoes', 'obs', 'anotar', 'anota', 'anotacao'], LUGAR = ['comodo', 'comodos', 'ambiente'], CHEGAR = ['aproximar', 'aproxima', 'aproxime', 'enquadrar', 'enquadra'], SAIR = ['afastar', 'afasta', 'afaste'];
 const CABECAS = new Set([...COMODOS.map(c => plano(c).split(' ')[0]), 'dormitorio', 'escritorio', 'despensa', 'hall', 'entrada', 'terraco', 'sacada', 'area', 'deposito', 'recepcao', 'copa', 'closet', 'churrasqueira',
   'lavanderia', 'pavimento', 'andar', 'terreo', 'fundos', 'quintal', 'muro', 'portaria', 'elevador', 'barrilete', 'reservatorio', 'sauna', 'adega', 'biblioteca', 'atelie', 'mezanino', 'porao', 'patio', 'vestiario', 'circulacao', 'antecamara', 'forro']);
 const ENCHE = new Set(['agora', 'aqui', 'na', 'no', 'nas', 'nos', 'a', 'o', 'as', 'os', 'em', 'e', 'estou', 'to', 'tou', 'entrando', 'indo', 'vou', 'para', 'pra', 'pro', 'tirar', 'tira', 'uma', 'um', 'mais', 'outra', 'da', 'do', 'de', 'ok', 'isso']);
@@ -12,7 +12,7 @@ const frase = t => { t = enxuto(t.replace(/[.,;:!?]+$/, '')); return t && t[0].t
 /** Transforma o que foi dito em ações, na ordem em que foram ditas. */
 function entender(dito, lista = {comodos: [], obras: []}) {
   const w = dito.split(/\s+/).filter(Boolean).map(o => ({o, n: plano(o)})).filter(x => x.n), acoes = [], disparo = x => x && DISPARO.includes(x.n);
-  const comando = i => { const x = w[i]; return !x || disparo(x) || OBS.includes(x.n) || LUGAR.includes(x.n) || ['disciplina', 'situacao', 'obra', 'zoom', 'video', 'flash', 'lanterna'].includes(x.n); };
+  const comando = i => { const x = w[i]; return !x || disparo(x) || OBS.includes(x.n) || LUGAR.includes(x.n) || ['disciplina', 'situacao', 'obra', 'zoom', 'video', 'flash', 'lanterna', ...CHEGAR, ...SAIR].includes(x.n); };
   const ate = i => { let f = i; while (f < w.length && !comando(f)) f++; return f; };
   const texto = (i, f) => { while (i < f && ENCHE.has(w[i].n)) i++; return frase(w.slice(i, f).map(x => x.o).join(' ')); };
   const parecido = (nome, opcoes) => opcoes.find(o => plano(o) === plano(nome)) || opcoes.find(o => plano(nome).length > 3 && (plano(o).includes(plano(nome)) || plano(nome).includes(plano(o))));
@@ -29,6 +29,7 @@ function entender(dito, lista = {comodos: [], obras: []}) {
     if (LUGAR.includes(n)) { const f = ate(i + 1), t = texto(i + 1, f); if (t) acoes.push({a: 'comodo', v: parecido(t, lista.comodos.filter(c => plano(c) === plano(t))) || t}); i = f; inicio = true; continue; }
     if (n === 'obra' && lista.obras.length) { const f = ate(i + 1), o = parecido(texto(i + 1, f), lista.obras); if (o) { acoes.push({a: 'obra', v: o}); i = f; inicio = true; continue; } }
     if (n === 'disciplina' || n === 'situacao') { const f = ate(i + 1), t = texto(i + 1, f), v = n === 'situacao' ? Object.keys(SITUACOES).find(s => plano(s) === plano(t)) : parecido(t, DISCIPLINAS) || t; if (v) acoes.push({a: n, v}); i = f; inicio = true; continue; }
+    if (CHEGAR.includes(n) || SAIR.includes(n)) { acoes.push({a: CHEGAR.includes(n) ? 'perto' : 'longe'}); i++; inicio = true; continue; }
     if (n === 'zoom') { const v = NUMEROS[w[i + 1]?.n] ?? parseFloat((w[i + 1]?.o || '').replace(',', '.')); if (v) acoes.push({a: 'zoom', v}); i += 2; continue; }
     if (n === 'video' && w.length <= 3 || n === 'gravar' && w[i + 1]?.n === 'video') { acoes.push({a: 'video'}); i = w.length; continue; }
     if (n === 'parar' && w.length <= 3) { acoes.push({a: 'parar'}); i = w.length; continue; }
@@ -154,6 +155,8 @@ function cumprir(dito) {
   if (!$('editor').hidden || !$('galeria').hidden || !$('pergunta').hidden) return;
   for (const {a, v} of entender(dito, {comodos: listaComodos(), obras: obras.map(o => o.nome)})) {
     if (a === 'foto') { if (cfg.modo === 'video') continue; if (Date.now() - ultimoDisparo < 1500) continue; ultimoDisparo = Date.now(); pintarVoz('Foto', true); if (!contando && !tirando) disparar(cfg.modo === 'grupo' ? modo().timer || 3 : modo().timer); }
+    else if (a === 'perto') { pintarVoz('Aproximar', true); if (cfg.modo === 'grupo') aproximar(); else aplicarZoom(zoom * 1.5); }
+    else if (a === 'longe') { pintarVoz('Afastar', true); aplicarZoom(cfg.modo === 'grupo' ? 1 : zoom / 1.5); }
     else if (cfg.modo === 'grupo') continue;                     // em grupo, conversa solta não muda nada
     else if (a === 'comodo') { escolherComodo(v); pintar(); pintarVoz('Cômodo: ' + v, true); bip(660, .06, .12); }
     else if (a === 'obra') { escolherObra(obras.find(o => o.nome === v)); pintar(); pintarVoz('Obra: ' + v, true); bip(660, .06, .12); }
@@ -181,5 +184,5 @@ function pintarVoz(texto, entendi) {
   b.classList.toggle('entendi', !!entendi);
   b.classList.toggle('parada', !ouvindo);
   if (entendi) { tEntendi = Date.now() + 2200; setTimeout(() => { if (Date.now() >= tEntendi) { b.classList.remove('entendi'); pintarVoz(); } }, 2300); }
-  b.replaceChildren(icone('mic'), el('span', {}, texto || (ligando ? 'Preparando a escuta…' : !ouvindo ? (surdas > 3 ? 'O iPhone parou de ouvir. Use o timer, ou feche o app e abra de novo.' : 'Toque na tela para voltar a ouvir') : cfg.modo === 'grupo' ? `Diga “foto”: dispara em ${modo().timer || 3} s` : 'Diga o cômodo, “foto” ou “observação…”')));
+  b.replaceChildren(icone('mic'), el('span', {}, texto || (ligando ? 'Preparando a escuta…' : !ouvindo ? (surdas > 3 ? 'O iPhone parou de ouvir. Use o timer, ou feche o app e abra de novo.' : 'Toque na tela para voltar a ouvir') : cfg.modo === 'grupo' ? `Diga “aproximar” ou “foto” (${modo().timer || 3} s)` : 'Diga o cômodo, “foto” ou “observação…”')));
 }

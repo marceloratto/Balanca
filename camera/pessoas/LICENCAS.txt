@@ -1,0 +1,6 @@
+Detector de pessoas usado pelo comando Aproximar. Roda dentro do aparelho; nenhuma imagem sai dele.
+
+tf.js: TensorFlow.js, (c) Google LLC, licença Apache 2.0, https://github.com/tensorflow/tfjs
+  empacotado por Vladimir Mandic, licença MIT, https://github.com/vladmandic/face-api
+modelo.json e centernet.bin: MobileNetV3-CenterNet, https://github.com/610265158/mobilenetv3_centernet
+  distribuído no pacote @vladmandic/human-models, licença MIT, (c) 2021 Vladimir Mandic

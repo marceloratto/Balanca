@@ -56,6 +56,7 @@ function mostrarLentes() {
     .map(v => { const b = el('button', {onclick: () => aplicarZoom(v)}, el('span')); b.dataset.zoom = v; return b; }));
   pintarZoom();
   pintarFlash();
+  pintarEnquadrar();
 }
 function pintarZoom() {
   const bs = [...$('zooms').children], perto = bs.reduce((m, b) => +b.dataset.zoom <= zoom + .05 && (!m || +b.dataset.zoom > +m.dataset.zoom) ? b : m, null) || bs[0];
@@ -65,6 +66,7 @@ async function aplicarZoom(v) {
   const z = faixa?.getCapabilities?.().zoom;
   if (!z) return;
   zoom = limitar(v, z.min, z.max);
+  $('pessoas').replaceChildren();
   pintarZoom();
   await faixa.applyConstraints({advanced: [{zoom}]}).catch(() => {});
 }
@@ -176,6 +178,7 @@ async function contagem(segundos, depois) {
   if (contando) { contando = false; return; }                  // tocar de novo cancela
   if (tirando) return;
   if (abrindo) await abrindo;                                    // a câmera pode estar trocando de formato
+  if (enquadrando) await enquadrando;                            // “aproximar” e “foto” ditos em seguida
   if (!faixa) { abrirCamera(); return; }
   while (!$('video').videoWidth) { await espera(50); if (!faixa) return; }
   if (segundos) {
