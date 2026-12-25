@@ -53,8 +53,9 @@ function entender(dito, lista = {comodos: [], obras: []}) {
 // 1. depois da primeira sessão, as seguintes podem ficar surdas. Contorno: manter uma sessão só, e antes de cada nova o app fala uma frase curta.
 // 2. depois de uma pausa, o texto recomeça do zero no mesmo resultado, sem avisar. Por isso ouvir() percebe o recomeço.
 let sessao = null, ligando = false, ouvindo = false, vistas = {}, tPausa = 0, tEntendi = 0, surdas = 0, ultimoDisparo = 0;
-const diario = [];                   // últimos acontecimentos, para a tela de teste
-function anotar(t) { diario.push(`${soHora(Date.now(), -new Date().getTimezoneOffset())}:${dois(new Date().getSeconds())} ${t}`); if (diario.length > 60) diario.shift(); mostrarTeste(); }
+let diario = [];                     // últimos acontecimentos, para a tela de teste; continua valendo depois de fechar o app
+try { diario = JSON.parse(localStorage.getItem('camera-de-obra-registro')) || []; } catch { /* sem registro anterior */ }
+function anotar(t) { diario.push(`${soHora(Date.now(), -new Date().getTimezoneOffset())}:${dois(new Date().getSeconds())} ${t}`); diario = diario.slice(-120); try { localStorage.setItem('camera-de-obra-registro', JSON.stringify(diario)); } catch { /* segue sem guardar */ } mostrarTeste(); }
 
 /** O iPhone fala uma frase. Termina quando ela acaba, ou em 4 s se ele não avisar. */
 function falar(texto) {
@@ -71,7 +72,7 @@ async function ligarVoz() {
   if (!Voz) { cfg.voz = false; pintar(); recado('Este iPhone não oferece comando de voz para o app. O timer continua funcionando.'); return; }
   ligando = true;
   pintarVoz();
-  await falar('Estou ouvindo, pode falar');
+  await falar(surdas ? 'Ouvindo' : 'Estou ouvindo, pode falar');
   await espera(400);
   ligando = false;
   if (cfg.voz && !gravador && document.visibilityState === 'visible') abrirSessao(); else pintarVoz();
@@ -101,12 +102,12 @@ function abrirSessao() {
   try { r.start(); } catch (e) { anotar('não começou: ' + e.message); acabou(s); }
   pintarVoz();
 }
-/** A sessão terminou sozinha. Se nem chegou a ouvir, o iPhone pode ter ficado surdo: espera mais a cada vez. */
+/** A sessão terminou sozinha. Longa e sem fala é só silêncio: volta logo. Curta e sem fala, duas vezes seguidas, é defeito do iPhone: descansa 45 s ou até um toque. */
 function acabou(s) {
   if (sessao !== s) return;
   sessao = null;
   ouvindo = false;
-  if (!s.ouviu) surdas++;
+  if (!s.ouviu) surdas = Date.now() - s.inicio > 20000 ? 0 : surdas + 1;
   anotar(`parou de ouvir depois de ${Math.round((Date.now() - s.inicio) / 1000)} s${s.ouviu ? '' : ', sem ouvir nada'}`);
   pintarVoz();
   setTimeout(ligarVoz, surdas > 1 ? 45000 : 500);
@@ -180,5 +181,5 @@ function pintarVoz(texto, entendi) {
   b.classList.toggle('entendi', !!entendi);
   b.classList.toggle('parada', !ouvindo);
   if (entendi) { tEntendi = Date.now() + 2200; setTimeout(() => { if (Date.now() >= tEntendi) { b.classList.remove('entendi'); pintarVoz(); } }, 2300); }
-  b.replaceChildren(icone('mic'), el('span', {}, texto || (ligando ? 'Preparando a escuta…' : !ouvindo ? (surdas > 1 ? 'O iPhone parou de ouvir. Feche o app e abra de novo.' : 'Toque na tela para voltar a ouvir') : cfg.modo === 'grupo' ? `Diga “foto”: dispara em ${modo().timer || 3} s` : 'Diga o cômodo, “foto” ou “observação…”')));
+  b.replaceChildren(icone('mic'), el('span', {}, texto || (ligando ? 'Preparando a escuta…' : !ouvindo ? (surdas > 3 ? 'O iPhone parou de ouvir. Use o timer, ou feche o app e abra de novo.' : 'Toque na tela para voltar a ouvir') : cfg.modo === 'grupo' ? `Diga “foto”: dispara em ${modo().timer || 3} s` : 'Diga o cômodo, “foto” ou “observação…”')));
 }

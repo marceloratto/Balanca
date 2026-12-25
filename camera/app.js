@@ -126,7 +126,7 @@ function abrirAjustes() {
     el('h3', {}, 'O que dizer com a voz ligada'), el('ul', {}, ...['“cozinha” ou “banheiro da suíte”: muda o cômodo', '“cômodo torre 2”: qualquer nome depois da palavra cômodo', '“foto”: tira a foto', '“observação infiltração no teto”: escreve na última foto', '“não conforme”, “pendente”, “corrigido”: situação da última foto', '“disciplina elétrica”, “obra Casa do Lago”, “zoom dois”, “lanterna”, “gravar vídeo”'].map(t => el('li', {}, t))),
     el('h3', {}, 'Cópia das obras'), botao('Guardar uma cópia', 'Nomes, endereços e cômodos', 'Guardar', guardarCopia), botao('Trazer uma cópia', '', 'Trazer', () => $('arqCopia').click()),
     el('h3', {}, 'Se algo falhar'), botao('Teste da voz e da câmera', 'Mostra o que o iPhone ouviu e o tamanho das fotos', 'Abrir', abrirTeste),
-    el('p', {className: 'dica', style: 'margin-top:26px'}, 'Versão 3. As fotos e as obras ficam só neste iPhone; nada vai para o GitHub, que guarda apenas o programa. O endereço é procurado no OpenStreetMap a partir do GPS.'));
+    el('p', {className: 'dica', style: 'margin-top:26px'}, 'Versão 4. As fotos e as obras ficam só neste iPhone; nada vai para o GitHub, que guarda apenas o programa. O endereço é procurado no OpenStreetMap a partir do GPS.'));
   $('ajustes').hidden = false;
   navigator.storage?.estimate?.().then(e => $('aCorpo').lastChild.append(` Espaço usado: ${Math.round(e.usage / 1e6)} MB. O iPhone deixa este app usar até ${Math.round(e.quota / 1e9)} GB.`)).catch(() => {});
 }
@@ -235,9 +235,11 @@ for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('visor').addEv
 // o toque libera o som, a voz e o sensor (o iPhone só deixa começar depois de um toque)
 document.addEventListener('click', () => { if (!som) bip(1, .01); if (cfg.voz) ligarVoz(); if (cfg.gira || cfg.nivel) ligarSensor().then(sim => sim && cfg.nivel && $('nivel').hidden && mostrarNivel()); }, {capture: true});
 document.addEventListener('visibilitychange', () => {
+  anotar(document.visibilityState === 'visible' ? 'app na tela' : 'app saiu da tela');
   if (document.visibilityState !== 'visible') { contando = false; pararVideo(); desligarVoz(); guardarEditor(); return; }
   setTimeout(() => cfg.voz && ligarVoz(), 900);
-  setTimeout(() => { if (document.visibilityState === 'visible' && (!faixa || faixa.readyState !== 'live' || faixa.muted)) abrirCamera(); }, faixa?.readyState === 'live' ? 900 : 0);
+  if (faixa?.readyState === 'live') $('video').play().catch(() => {});
+  retomarCamera();
   acordado();
 });
 addEventListener('resize', () => { encaixar(); if (E) redesenhar(); });

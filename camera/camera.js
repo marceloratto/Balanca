@@ -17,9 +17,8 @@ async function abrirDeFato() {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), {name: 'SemSuporte'});
     fluxo = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: frente ? 'user' : 'environment'}, ...tamanho}});
     faixa = fluxo.getVideoTracks()[0];
-    const desta = faixa, voltar = () => setTimeout(() => { if (document.visibilityState === 'visible' && faixa === desta && (desta.readyState !== 'live' || desta.muted)) abrirCamera(); }, 1500);
-    faixa.addEventListener('ended', voltar);
-    faixa.addEventListener('mute', voltar);
+    anotar(`câmera aberta (${faixa.getSettings?.().width || '?'}×${faixa.getSettings?.().height || '?'})`);
+    for (const [t, nome] of [['ended', 'encerrada'], ['mute', 'em pausa'], ['unmute', 'voltou']]) faixa.addEventListener(t, () => { anotar('câmera ' + nome); if (t !== 'unmute') retomarCamera(); });
     $('video').srcObject = fluxo;
     $('video').classList.toggle('espelho', frente);
     await $('video').play().catch(() => {});
@@ -34,11 +33,19 @@ async function abrirDeFato() {
     encaixar();
   } catch (e) {
     fluxo = faixa = null;
+    anotar(`câmera não abriu: ${e.name}`);
     $('semCamera').hidden = false;
     const negou = e.name === 'NotAllowedError';
     $('scTitulo').textContent = negou ? 'O iPhone não liberou a câmera' : 'Não consegui abrir a câmera';
     $('scTexto').textContent = negou ? 'Toque em Tentar de novo e em Permitir. Se a pergunta não aparecer, abra Ajustes > Apps > Safari > Câmera e escolha Perguntar ou Permitir.' : 'Feche outros apps que estejam usando a câmera e tente de novo.';
   }
+}
+
+/** Cada nova abertura pode fazer o iPhone perguntar outra vez se libera a câmera: espera ele devolver a imagem sozinho e só depois reabre. */
+function retomarCamera() {
+  const desta = faixa, parada = () => !desta || desta.readyState !== 'live' || desta.muted;
+  if (!parada()) return;
+  setTimeout(() => { if (document.visibilityState === 'visible' && faixa === desta && parada() && !abrindo) abrirCamera(); }, desta?.readyState === 'live' ? 4000 : 0);
 }
 
 const temLuz = () => !!faixa?.getCapabilities?.().torch;
