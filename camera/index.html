@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Câmera de Obra</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="description" content="Tira a foto já com o nome da obra, o endereço, a data e setas com observação.">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Câmera de Obra">
+<meta name="theme-color" content="#11161b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<style>
+:root{--fundo:#11161b;--tinta:#14202e;--suave:#5a6673;--linha:#d9dee4;--papel:#fff;--ativo:#ffd21f;--azul:#0b57d0;--perigo:#c4161f;
+--topo:env(safe-area-inset-top,0px);--base:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--fundo);color:#fff;font:17px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
+-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;min-height:44px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4}
+:focus-visible{outline:3px solid var(--ativo);outline-offset:2px}
+
+/* câmera */
+#camera{position:fixed;inset:0;display:flex;flex-direction:column;padding:var(--topo) 0 calc(var(--base) + 8px)}
+#bObra{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px;text-align:left;padding:8px 16px 10px;margin:4px 10px 8px;background:#1e262e;border-radius:14px}
+#bObra small{color:#aab4bf;font-size:13px}
+#bObra b{font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;grid-column:1}
+#bObra span{color:#cfd6dd;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;grid-column:1}
+#bObra i{grid-row:1/4;grid-column:2;font-style:normal;color:var(--ativo);font-weight:600;font-size:15px}
+#bObra.falta{background:#5b2a07}#bObra.falta b{color:#ffe2c2}
+#visor{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000;touch-action:none}
+#video{width:100%;height:100%;object-fit:contain;display:block}
+#video.espelho{transform:scaleX(-1)}
+#numero{position:absolute;inset:0;display:grid;place-items:center;font-size:min(56vw,300px);font-weight:700;text-shadow:0 4px 40px #000a;font-variant-numeric:tabular-nums}
+#clarao{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#clarao.vai{opacity:.9;transition:none}
+#faixaVoz{position:absolute;left:12px;right:12px;top:10px;padding:10px 14px;border-radius:12px;background:#000b;text-align:center;font-size:16px}
+#faixaVoz.ouvindo::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff4b4b;margin-right:8px;animation:pisca 1.2s infinite}
+@keyframes pisca{50%{opacity:.25}}
+#semCamera{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:24px;text-align:center;background:var(--fundo)}
+#semCamera p{margin:0;color:#cfd6dd;max-width:34ch}
+#zooms{position:absolute;bottom:10px;left:0;right:0;display:flex;justify-content:center;gap:8px}
+#zooms button{min-width:44px;border-radius:22px;background:#0009;font-weight:600;font-size:15px;padding:0 10px}
+#zooms button.on,#bLuz.on{background:var(--ativo);color:#111}
+#bLuz{position:absolute;right:8px;bottom:10px;border-radius:22px;background:#0009;font-weight:600;font-size:15px;padding:0 11px}
+.ajustes{display:flex;gap:8px;padding:10px 12px 0;justify-content:center;flex-wrap:wrap}
+.ajustes>div{display:flex;background:#1e262e;border-radius:22px;overflow:hidden}
+.ajustes button{padding:0 14px;font-size:15px;font-weight:600;white-space:nowrap}
+.ajustes>button{background:#1e262e;border-radius:22px}
+.ajustes button.on{background:var(--ativo);color:#111}
+.modos{display:flex;justify-content:center;gap:6px;padding:8px 12px 2px}
+.modos button{padding:0 22px;font-size:16px;font-weight:600;color:#aab4bf;border-radius:22px}
+.modos button.on{color:#111;background:#fff}
+.disparo{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:14px 20px 12px}
+#bTirar{width:78px;height:78px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--fundo),0 0 0 8px #fff}
+#bTirar:active{transform:scale(.94)}
+#bTirar.conta{background:var(--perigo)}
+#bFotos{justify-self:start;display:flex;align-items:center;gap:10px;font-size:14px;text-align:left}
+#bFotos img,#bFotos em{width:52px;height:52px;border-radius:10px;object-fit:cover;background:#1e262e;display:block}
+#bFotos b{color:var(--ativo);display:block;font-size:17px}
+#bVirar{justify-self:end;padding:0 16px;border-radius:22px;background:#1e262e;font-size:15px;font-weight:600}
+
+/* telas por cima */
+.tela{position:fixed;inset:0;display:flex;flex-direction:column;padding:var(--topo) 0 var(--base);z-index:5}
+.tela>header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 14px}
+.tela>header b{font-size:17px;text-align:center}
+.tela>header button{font-size:17px;justify-self:start;color:var(--azul)}
+.tela>header button:last-child{justify-self:end;font-weight:700}
+.clara{background:var(--papel);color:var(--tinta)}
+.rolar{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 16px 24px}
+.grande{display:block;width:100%;min-height:54px;border-radius:14px;background:var(--azul);color:#fff;font-weight:700;font-size:18px;padding:8px 16px}
+.outro{display:block;width:100%;min-height:50px;border-radius:14px;background:#eef1f5;color:var(--tinta);font-weight:600;padding:8px 16px;margin-top:10px}
+.perigo{color:var(--perigo)}
+
+/* revisão */
+#revisao{background:var(--fundo)}
+#revisao>header button{color:#fff}
+#revisao>header button:last-child{background:var(--ativo);color:#111;border-radius:22px;padding:0 20px}
+#rObra{margin:2px 12px 8px;min-height:44px;border-radius:12px;background:#1e262e;padding:6px 14px;font-size:15px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rObra.falta{background:#5b2a07;font-weight:700}
+#rPapel{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 8px}
+#rCanvas{touch-action:none;display:block}
+#rDica{margin:8px 16px;text-align:center;color:#cfd6dd;font-size:15px;min-height:41px;display:grid;place-items:center}
+#revisao>footer{display:flex;gap:8px;padding:0 12px 10px;justify-content:center}
+#revisao>footer button{flex:1;border-radius:14px;background:#1e262e;font-weight:600;font-size:15px;padding:0 6px;min-height:50px}
+
+/* folhas */
+#veu{position:fixed;inset:0;background:#0008;z-index:8}
+.folha{position:fixed;left:0;right:0;z-index:9;background:var(--papel);color:var(--tinta);padding:16px;box-shadow:0 0 40px #0006}
+.folha.cima{top:0;padding-top:calc(var(--topo) + 14px);border-radius:0 0 20px 20px}
+.folha.baixo{bottom:0;padding-bottom:calc(var(--base) + 16px);border-radius:20px 20px 0 0}
+.folha h2{margin:0 0 6px;font-size:20px;line-height:1.2}
+.folha p{margin:0 0 14px;color:var(--suave);font-size:16px}
+label{display:block;font-weight:600;margin:0 0 6px}
+input,textarea{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:11px 12px;background:#fff;color:var(--tinta);-webkit-user-select:text;user-select:text;resize:none;margin:0}
+input:focus,textarea:focus{outline:none;border-color:var(--azul)}
+.campo{margin:14px 0}
+.campo small{display:block;color:var(--suave);font-size:14px;margin-top:6px}
+.frases{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px}
+.frases button{flex:none;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#eef1f5;border-radius:22px;padding:0 14px;font-size:15px}
+.dupla{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin-top:12px}
+.dupla .outro{margin:0;width:auto;padding:0 18px}
+
+/* obras */
+#oLista{list-style:none;margin:14px 0 0;padding:0}
+#oLista li{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--linha)}
+#oLista li>button:first-child{text-align:left;padding:12px 0;min-height:64px}
+#oLista b{display:block;font-size:18px;overflow-wrap:anywhere}
+#oLista span{color:var(--suave);font-size:15px}
+#oLista em{font-style:normal;color:#1a7f37;font-weight:700;font-size:14px}
+#oLista li>button:last-child{color:var(--azul);padding:0 0 0 14px;font-size:16px}
+
+/* fotos guardadas */
+#galeria{z-index:4}#obras{z-index:6}#ficha{z-index:7}
+#gGrade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:12px -16px 0}
+#gGrade button{position:relative;aspect-ratio:1;overflow:hidden;background:#e9edf2}
+#gGrade img{width:100%;height:100%;object-fit:cover;display:block}
+#gGrade span{position:absolute;right:6px;top:6px;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:700;background:var(--ativo);color:#111}
+#gGrade .foi span{background:#1a7f37;color:#fff}
+#gGrade .foi img{opacity:.55}
+.pe{padding:10px 16px 12px;border-top:1px solid var(--linha)}
+#nota{color:var(--suave);font-size:15px;margin:6px 0 0}
+#recado{position:fixed;left:16px;right:16px;bottom:calc(var(--base) + 210px);z-index:20;background:#fff;color:var(--tinta);border-radius:14px;padding:12px 16px;text-align:center;font-weight:600;box-shadow:0 6px 30px #0007}
+@media (max-width:420px){.ajustes{gap:6px;padding-left:6px;padding-right:6px}.ajustes button{padding:0 11px;font-size:14.5px}}
+@media (orientation:landscape) and (max-height:520px){
+#camera{display:grid;grid-template-columns:minmax(0,1fr) 250px 108px;grid-template-rows:auto auto auto 1fr;padding:var(--topo) env(safe-area-inset-right,0px) var(--base) env(safe-area-inset-left,0px)}
+#visor{grid-area:1/1/5/2}
+#bObra{grid-area:1/2;grid-template-columns:minmax(0,1fr);margin:10px 0 0 10px}#bObra i{grid-area:auto/1}
+#bObra b{white-space:normal;font-size:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ajustes{grid-area:2/2;padding:10px 0 0 10px}.modos{grid-area:3/2;padding:10px 0 0 10px}
+.disparo{grid-area:1/3/5/4;display:flex;flex-direction:column;justify-content:space-between;padding:12px 6px}
+#bFotos{flex-direction:column;gap:4px;text-align:center}
+#revisao{display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:auto auto 1fr auto;padding:var(--topo) env(safe-area-inset-right,0px) var(--base) env(safe-area-inset-left,0px)}
+#rPapel{grid-area:1/1/5/2}#revisao>header{grid-area:1/2;grid-template-columns:1fr 1fr;padding-top:10px}#rTitulo{display:none}
+#rObra{grid-area:2/2;margin-top:10px}#rDica{grid-area:3/2}#revisao>footer{grid-area:4/2;flex-wrap:wrap}#revisao>footer button{flex:1 1 40%}
+#recado{left:auto;width:320px;bottom:20px}
+.folha{left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px))}#texto{height:64px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<main id="camera">
+  <button id="bObra"><small id="oRotulo">Obra no carimbo</small><b id="oNome">Escolher a obra</b><span id="oEnd"></span><i>Trocar</i></button>
+  <div id="visor">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="zooms"></div>
+    <button id="bLuz" hidden>Luz</button>
+    <div id="faixaVoz" role="status" hidden></div>
+    <div id="numero" aria-live="assertive" hidden></div>
+    <div id="clarao"></div>
+    <div id="semCamera" hidden><b id="scTitulo"></b><p id="scTexto"></p><button class="grande" id="scTentar" style="width:auto">Tentar de novo</button></div>
+  </div>
+  <div class="ajustes">
+    <div role="group" aria-label="Timer"><button data-timer="0">Sem timer</button><button data-timer="3">3 s</button><button data-timer="10">10 s</button></div>
+    <button id="bVoz">Voz</button>
+    <button id="bCarimbo">Carimbo</button>
+  </div>
+  <div class="modos" role="group" aria-label="Modo"><button data-modo="obra">Obra</button><button data-modo="grupo">Grupo</button></div>
+  <div class="disparo">
+    <button id="bFotos"><em></em><span><b id="nFotos">Fotos</b><span id="nTexto"></span></span></button>
+    <button id="bTirar" aria-label="Tirar foto"></button>
+    <button id="bVirar">Virar</button>
+  </div>
+</main>
+
+<section id="revisao" class="tela" hidden>
+  <header><button id="rDescartar">Descartar</button><b id="rTitulo"></b><button id="rPronto">Pronto</button></header>
+  <button id="rObra"></button>
+  <div id="rPapel"><canvas id="rCanvas" aria-label="Foto. Toque num ponto e arraste para criar uma seta."></canvas></div>
+  <p id="rDica"></p>
+  <footer><button id="rObs">Observação</button><button id="rTexto">Texto da seta</button><button id="rApagar">Apagar seta</button><button id="rGirar">Girar</button></footer>
+</section>
+
+<section id="obras" class="tela clara" hidden>
+  <header><button data-fecha="obras">Voltar</button><b>Qual é a obra?</b><span></span></header>
+  <div class="rolar">
+    <button class="grande" id="oNova">Nova obra</button>
+    <button class="outro" id="oSem" hidden>Deixar esta foto sem carimbo</button>
+    <ul id="oLista"></ul>
+  </div>
+</section>
+
+<section id="ficha" class="tela clara" hidden>
+  <header><button data-fecha="ficha">Voltar</button><b id="fTitulo">Nova obra</b><button id="fSalvar">Salvar</button></header>
+  <div class="rolar">
+    <div class="campo"><label for="fNome">Nome da obra</label><input id="fNome" maxlength="90" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Casa do Lago"></div>
+    <div class="campo"><label for="fEnd">Endereço</label><textarea id="fEnd" rows="3" maxlength="220" autocomplete="off" autocapitalize="words"></textarea><small id="fNota"></small></div>
+    <button class="outro" id="fBuscar">Usar o endereço de onde estou</button>
+    <button class="outro perigo" id="fApagar" hidden>Apagar esta obra</button>
+  </div>
+</section>
+
+<section id="galeria" class="tela clara" hidden>
+  <header><button data-fecha="galeria">Voltar</button><b>Fotos no app</b><button id="gMais">Adicionar</button></header>
+  <div class="rolar"><p id="nota"></p><div id="gGrade"></div></div>
+  <div class="pe"><button class="grande" id="gSalvar"></button><button class="outro" id="gLimpar" hidden>Apagar daqui as que já salvei</button></div>
+</section>
+
+<div id="veu" hidden></div>
+<section id="escrever" class="folha cima" hidden>
+  <label for="texto" id="tRotulo"></label>
+  <textarea id="texto" rows="3" maxlength="400" placeholder="Escreva ou dite pelo teclado"></textarea>
+  <div class="frases" id="frases"></div>
+  <div class="dupla"><button class="outro perigo" id="tApagar">Apagar seta</button><button class="grande" id="tOk">OK</button></div>
+</section>
+<section id="pergunta" class="folha baixo" hidden><h2 id="pTitulo"></h2><p id="pTexto"></p><div id="pBotoes"></div></section>
+<div id="recado" role="status" hidden></div>
+<input type="file" id="arqCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="arqFotos" accept="image/*" multiple hidden>
+
+<script src="carimbo.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
