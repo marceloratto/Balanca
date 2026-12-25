@@ -17,7 +17,7 @@ function nomeArquivo(f, sufixo = '') {
 }
 async function arquivosDe(f) {
   const i = await imagens(f.id), faz = (d, n) => new File([d], n, {type: f.mime || 'image/jpeg', lastModified: f.quando});
-  const sai = [faz(i.pronta, nomeArquivo(f))];
+  const sai = [faz(i.pronta || i.limpa, nomeArquivo(f))];
   if (cfg.limpas && f.carimbo && i.limpa) sai.push(faz(comExif(i.limpa, {...f, carimbo: false, notas: [], saiLarg: f.larg, saiAlt: f.alt, saiFoto: f.alt}), nomeArquivo(f, ' (sem carimbo)')));
   return sai;
 }
@@ -31,11 +31,11 @@ async function abrirGaleria() {
 }
 async function pintarGaleria() {
   calar();
-  const minha = ++vez, faltam = fotos.filter(f => !f.salva), vao = faltam.slice(0, lote), sel = marcadas && fotos.filter(f => marcadas.has(f.id));
+  const minha = ++vez, faltam = fotos.filter(f => !f.salva), vao = faltam.slice(0, lote).filter((f, i, l) => !i || l.slice(0, i + 1).reduce((s, x) => s + (x.tam || 4e6), 0) < 150e6), sel = marcadas && fotos.filter(f => marcadas.has(f.id));
   $('gTitulo').textContent = sel ? (sel.length ? `${sel.length} selecionada${sel.length > 1 ? 's' : ''}` : 'Toque nas fotos') : 'Fotos';
   $('gEscolher').textContent = sel ? 'Cancelar' : 'Selecionar';
   $('gEscolher').hidden = !fotos.length;
-  $('gNota').textContent = sel ? '' : faltam.length ? 'As marcadas como novas estão só neste app. Salve no app Fotos para elas irem para o PC.' : fotos.length ? 'Tudo salvo no app Fotos.' : 'Nenhuma foto ainda.';
+  $('gNota').textContent = sel ? '' : faltam.length ? 'As novas estão guardadas só neste app, dentro do iPhone. Salve no app Fotos para elas irem para o PC.' : fotos.length ? 'Tudo salvo no app Fotos.' : 'Nenhuma foto ainda.';
   const grupos = new Map();
   for (const f of [...fotos].reverse()) { const k = `${f.obra || (f.carimbo ? 'Sem obra' : 'Grupo e outras')}|${soData(f.quando, f.fuso)}`; grupos.has(k) ? grupos.get(k).push(f) : grupos.set(k, [f]); }
   $('gGrade').replaceChildren(...[...grupos].flatMap(([k, lista]) => [
@@ -95,9 +95,9 @@ async function trazer(lista, daCamera) {
   for (const arq of lista) {
     try {
       const img = await abrirImagem(arq), quando = daCamera ? Date.now() : lerDataDoExif(new Uint8Array(await arq.arrayBuffer())) || arq.lastModified || Date.now(), velha = Date.now() - quando > 15 * 60e3;
-      const tela = reduzir(img, img.naturalWidth, img.naturalHeight), f = uma = novaFoto(quando, {larg: tela.width, alt: tela.height, ...(velha ? {lat: null, lon: null, precisao: null, altitude: null} : {})});
+      const inteira = arq.type === 'image/jpeg', tela = inteira ? null : reduzir(img, img.naturalWidth, img.naturalHeight), f = uma = novaFoto(quando, {larg: tela?.width || img.naturalWidth, alt: tela?.height || img.naturalHeight, ...(velha ? {lat: null, lon: null, precisao: null, altitude: null} : {})});
       if (cfg.modo !== 'grupo') f.carimbo = true;
-      await processar(async () => finalizar(f, await emJpeg(tela, .93)));
+      await processar(async () => finalizar(f, inteira ? comExif(await arq.arrayBuffer(), f) : await emJpeg(tela, .95)));
     } catch { recado('Não consegui abrir ' + arq.name); }
   }
   if (!uma) return;

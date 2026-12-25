@@ -1,16 +1,18 @@
 'use strict';
 // Câmera: abrir, zoom, flash, timer, sequência, vídeo com carimbo, nível e giro automático.
 
-let fluxo = null, faixa = null, frente = false, zoom = 1, abrindo = false, contando = false, tirando = false, som = null;
-let tamanhoFoto = null;             // {imageWidth, imageHeight} pedido ao iPhone; 48 megapixels não cabem na memória do app
+let fluxo = null, faixa = null, frente = false, zoom = 1, abrindo = null, contando = false, tirando = false, som = null;
+let maiorFoto = null;               // maior foto que a câmera anuncia: {imageWidth, imageHeight}
 let angulo = null;                  // foto que está sendo repetida (antes e depois)
 
-async function abrirCamera() {
-  if (abrindo) return;
-  abrindo = true;
+/** Abre a câmera, ou devolve a abertura que já está em curso. */
+function abrirCamera() {
+  return abrindo ||= (async () => { for (let pedido = ''; pedido !== (pedido = `${cfg.modo === 'video'} ${frente}`);) await abrirDeFato(); })().finally(() => { abrindo = null; });       // repete se o modo ou o lado mudou no meio
+}
+async function abrirDeFato() {
   fluxo?.getTracks().forEach(t => t.stop());
-  const cheia = 'ImageCapture' in window;                     // a foto sai em resolução total; a prévia pode ser menor
-  const tamanho = {width: {ideal: cheia ? 1920 : 4032}, height: {ideal: cheia ? 1440 : 3024}, aspectRatio: {ideal: 4 / 3}};
+  // o iPhone tira a foto no formato em que a câmera foi aberta: com prévia pequena, a foto também sai pequena
+  const video = cfg.modo === 'video', tamanho = {width: {ideal: video ? 1920 : 4032}, height: {ideal: video ? 1440 : 3024}, aspectRatio: {ideal: 4 / 3}};
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), {name: 'SemSuporte'});
     fluxo = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: frente ? 'user' : 'environment'}, ...tamanho}});
@@ -22,10 +24,10 @@ async function abrirCamera() {
     $('video').classList.toggle('espelho', frente);
     await $('video').play().catch(() => {});
     $('semCamera').hidden = true;
-    zoom = 1; tamanhoFoto = null;
-    if (cheia) new ImageCapture(faixa).getPhotoCapabilities().then(c => {
+    zoom = 1; maiorFoto = null;
+    if ('ImageCapture' in window) new ImageCapture(faixa).getPhotoCapabilities().then(c => {
       const l = c.imageWidth?.max, a = c.imageHeight?.max;
-      if (l && a) { const k = Math.min(1, 4032 / Math.max(l, a)); tamanhoFoto = {imageWidth: Math.round(l * k), imageHeight: Math.round(a * k)}; }
+      if (l && a) maiorFoto = {imageWidth: Math.max(l, a), imageHeight: Math.min(l, a)};
     }).catch(() => {});
     mostrarLentes();
     if (cfg.flash === 'luz') acender(true);
@@ -37,7 +39,6 @@ async function abrirCamera() {
     $('scTitulo').textContent = negou ? 'O iPhone não liberou a câmera' : 'Não consegui abrir a câmera';
     $('scTexto').textContent = negou ? 'Toque em Tentar de novo e em Permitir. Se a pergunta não aparecer, abra Ajustes > Apps > Safari > Câmera e escolha Perguntar ou Permitir.' : 'Feche outros apps que estejam usando a câmera e tente de novo.';
   }
-  abrindo = false;
 }
 
 const temLuz = () => !!faixa?.getCapabilities?.().torch;
@@ -124,23 +125,27 @@ function mostrarNivel() {
 
 // --- foto ---
 
+/** Tira a foto. Devolve {img, larg, alt, quartos, dados}: dados é o arquivo da câmera, intacto; null se só veio o quadro do vídeo. */
 async function capturar() {
-  const v = $('video');
-  let origem = null, w = 0, h = 0;
-  const modos = 'ImageCapture' in window && faixa?.readyState === 'live' ? (tamanhoFoto ? [tamanhoFoto, undefined] : [undefined]) : [];
-  for (const ajuste of modos) {
+  const v = $('video'), menor = maiorFoto && maiorFoto.imageWidth > 4032 && !semCarimbo() ? {imageWidth: 4032, imageHeight: 3024} : maiorFoto;       // foto carimbada: o iPhone não desenha mais que 16 MP
+  let img = null, dados = null, w = 0, h = 0, erro = '';
+  for (const ajuste of 'ImageCapture' in window && faixa?.readyState === 'live' ? (menor ? [menor, undefined] : [undefined]) : []) {
     try {
-      const blob = await Promise.race([new ImageCapture(faixa).takePhoto(ajuste), espera(4000).then(() => { throw new Error('demorou'); })]);
-      origem = await abrirImagem(blob);
-      w = origem.naturalWidth; h = origem.naturalHeight;
+      const blob = await Promise.race([new ImageCapture(faixa).takePhoto(ajuste), espera(6000).then(() => { throw new Error('demorou'); })]);
+      img = await abrirImagem(blob);
+      w = img.naturalWidth; h = img.naturalHeight;
+      if (blob.type === 'image/jpeg') dados = await blob.arrayBuffer();
       break;
-    } catch { origem = null; tamanhoFoto = null; }
+    } catch (e) { img = null; erro = e.message || e.name; }
   }
-  if (!origem) { origem = v; w = v.videoWidth; h = v.videoHeight; }              // plano B: o próprio quadro do vídeo
+  if (img && w * h < v.videoWidth * v.videoHeight * .9) { img = dados = null; erro = `foto menor que o vídeo (${w}×${h})`; }                 // o quadro do vídeo tem mais definição
+  if (!img) { img = v; w = v.videoWidth; h = v.videoHeight; }
   if (!w) throw new Error('a câmera não respondeu');
-  const deitou = v.videoWidth && (v.videoWidth > v.videoHeight) !== (w > h) && w !== h;      // veio de lado em relação à prévia
-  return reduzir(origem, w, h, (deitou ? 1 : 0) + quartosDoAparelho());
+  const deitou = v.videoWidth && (v.videoWidth > v.videoHeight) !== (w > h) && w !== h, quartos = ((deitou ? 1 : 0) + quartosDoAparelho()) % 4;
+  anotar(`foto ${w}×${h}, ${dados ? 'arquivo da câmera' : 'quadro do vídeo'}${erro ? ' (' + erro + ')' : ''}; prévia ${v.videoWidth}×${v.videoHeight}; anunciada ${maiorFoto ? maiorFoto.imageWidth + '×' + maiorFoto.imageHeight : '?'}`);
+  return {img, larg: w, alt: h, quartos, dados};
 }
+const semCarimbo = () => cfg.modo === 'grupo' && !modo().carimbo;
 
 function bip(freq, dur = .09, vol = .25) {
   try {
@@ -163,7 +168,9 @@ async function disparar(segundos = modo().timer) {
 async function contagem(segundos, depois) {
   if (contando) { contando = false; return; }                  // tocar de novo cancela
   if (tirando) return;
+  if (abrindo) await abrindo;                                    // a câmera pode estar trocando de formato
   if (!faixa) { abrirCamera(); return; }
+  while (!$('video').videoWidth) { await espera(50); if (!faixa) return; }
   if (segundos) {
     contando = true;
     $('bTirar').classList.add('conta');
@@ -200,14 +207,17 @@ async function tirar() {
       while (naFila > 1) await fila;                           // não deixa a memória acumular
       const flash = temLuz() && cfg.flash === 'foto';
       if (flash) { acender(true); await espera(380); }
-      const quando = Date.now(), tela = await capturar();
+      const quando = Date.now(), c = await capturar(), vira = c.quartos % 2, [w, h] = vira ? [c.alt, c.larg] : [c.larg, c.alt];
+      // o arquivo da câmera é guardado como veio, sem comprimir de novo; se estiver deitado, a volta vai anotada nele
+      const k = c.dados ? 1 : Math.min(1, (cfg.max ? 4032 : 3000) / Math.max(w, h)), tela = c.dados ? null : reduzir(c.img, c.larg, c.alt, c.quartos);
       if (flash) acender(false);
       $('clarao').classList.add('vai');
       setTimeout(() => $('clarao').classList.remove('vai'), 50);
       bip(520, .05, .12);
-      const f = novaFoto(quando, {larg: tela.width, alt: tela.height, ...(angulo ? {antes: angulo.id} : {})});
-      processar(async () => finalizar(f, await emJpeg(tela, .93)));
+      const f = novaFoto(quando, {larg: Math.round(w * k), alt: Math.round(h * k), ...(angulo ? {antes: angulo.id} : {})});
+      processar(async () => finalizar(f, c.dados ? comExif(c.dados, f, c.quartos) : await emJpeg(tela, .95)));
       ultima = f;
+      n ? ultimas.push(f) : ultimas = [f];
       avisar(f);
     }
     if (angulo) largarAngulo();
@@ -216,7 +226,7 @@ async function tirar() {
   $('bTirar').disabled = false;
 }
 
-let ultima = null, obsPendente = '';
+let ultima = null, ultimas = [], obsPendente = '';
 const dadosDaObra = o => ({obraId: o?.id ?? null, obra: o?.nome ?? '', endereco: o?.endereco ?? '', obraLat: o?.lat ?? null, obraLon: o?.lon ?? null});
 /** Próximo número de foto da obra. */
 function numerar(o) {
@@ -247,18 +257,32 @@ async function finalizar(f, limpa) {
     await guardar('fotos', f);
     return registrarFoto(f);
   }
-  const img = await jpeg(limpa), base = f.ajuste ? ajustarLuz(reduzir(img, f.larg, f.alt), f.ajuste) : img;
-  const {tela, larg, alt} = compor(base, f.larg, f.alt, f, null);
+  const img = await jpeg(limpa);
+  if (!f.carimbo && !f.notas.length && !f.ajuste) {              // sem nada para desenhar: sai o próprio arquivo da câmera, em definição total
+    Object.assign(f, {saiLarg: f.larg, saiAlt: f.alt, saiFoto: f.alt, mini: miniatura(img, f.larg, f.alt)});
+    const inteira = comExif(limpa, f);
+    f.tam = inteira.byteLength;
+    await guardar('imagens', {id: f.id, limpa: inteira, pronta: null});
+    await guardar('fotos', f);
+    return registrarFoto(f);
+  }
+  const lado = cfg.max ? 4032 : 3000, k = Math.min(1, lado / Math.max(f.larg, f.alt)), base = f.ajuste ? ajustarLuz(reduzir(img, f.larg, f.alt), f.ajuste) : img;
+  const {tela, larg, alt} = compor(base, Math.round(f.larg * k), Math.round(f.alt * k), f, null);
   if (base !== img) base.width = 0;
   Object.assign(f, {saiLarg: tela.width, saiAlt: tela.height, saiFoto: alt});
-  const k = 300 / Math.min(larg, alt), mini = el('canvas', {width: Math.round(larg * k), height: Math.round(alt * k)});
-  mini.getContext('2d').drawImage(tela, 0, 0, larg, alt, 0, 0, mini.width, mini.height);
-  f.mini = mini.toDataURL('image/jpeg', .7);
-  const pronta = comExif(await emJpeg(tela, .9), f);
+  f.mini = miniatura(tela, larg, alt);
+  const pronta = comExif(await emJpeg(tela, .92), f, 0, limpa);
+  f.tam = pronta.byteLength;
   await guardar('imagens', {id: f.id, limpa, pronta});
   await guardar('fotos', f);
   registrarFoto(f);
 }
+function miniatura(img, larg, alt) {
+  const k = 300 / Math.min(larg, alt), mini = el('canvas', {width: Math.round(larg * k), height: Math.round(alt * k)});
+  mini.getContext('2d').drawImage(img, 0, 0, larg, alt, 0, 0, mini.width, mini.height);
+  return mini.toDataURL('image/jpeg', .7);
+}
+const megapixels = f => { const m = f.larg * f.alt / 1e6; return `${m < 10 ? virgula(m, 1) : Math.round(m)} MP`; };
 function registrarFoto(f) {
   const i = fotos.findIndex(x => x.id === f.id);
   i < 0 ? fotos.push(f) : fotos[i] = f;
@@ -268,8 +292,9 @@ function registrarFoto(f) {
 
 let tAviso = 0;
 function avisar(f) {
-  if (cfg.modo === 'grupo') { recado('Foto guardada no app'); return; }
-  $('aviso').firstChild.textContent = f.obra ? [f.comodo || 'Sem cômodo', 'foto ' + f.num].join(' · ') : 'Falta a obra';
+  const grupo = !f.carimbo && !f.obra;
+  $('aviso').firstChild.textContent = grupo ? `${ultimas.length > 1 ? ultimas.length + ' fotos' : 'Foto'} de ${megapixels(f)}` : f.obra ? [f.comodo || 'Sem cômodo', 'foto ' + f.num].join(' · ') : 'Falta a obra';
+  $('bAnotar').textContent = grupo ? 'Salvar no Fotos' : f.obra ? 'Anotar' : 'Escolher';
   $('aviso').hidden = false;
   clearTimeout(tAviso);
   tAviso = setTimeout(() => $('aviso').hidden = true, 6000);
@@ -317,7 +342,7 @@ async function gravarVideo() {
     await guardar('fotos', f);
     registrarFoto(f);
     avisar(f);
-    if (modo().voz) ligarVoz();
+    if (cfg.voz) ligarVoz();
   });
   g.rec.start(1000);
   $('bTirar').classList.add('grava');

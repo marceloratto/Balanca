@@ -22,7 +22,7 @@ const DISCIPLINAS = ['Elétrica', 'Hidráulica', 'Esgoto', 'Águas pluviais', 'G
 const SITUACOES = {'Conforme': '#1a7f37', 'Não conforme': '#c4161f', 'Pendente': '#a34a00', 'Corrigido': '#0b57d0'};
 
 const PADRAO = {modo: 'obra', flash: 'nao', grade: false, nivel: false, gira: false, frases: [], escolha: null, comodo: null, disciplina: '', unidade: 'm', max: true, limpas: false, avisou: false,
-  obra: {timer: 0, voz: false, carimbo: true, seq: 1}, grupo: {timer: 3, voz: true, carimbo: false, seq: 1}, video: {timer: 0, voz: false, carimbo: true, seq: 1, som: true},
+  voz: false, vozGrupo: true, obra: {timer: 0, carimbo: true, seq: 1}, grupo: {timer: 3, carimbo: false, seq: 1}, video: {timer: 0, carimbo: true, seq: 1, som: true},
   carimbo: {endereco: true, coord: 'nao', numero: false, resp: ''}, pdf: {porPagina: 2, titulo: 'Relatório fotográfico'}};
 const cfg = (() => {
   let g = {};

@@ -30,7 +30,7 @@ function pintarPainel() {
   const troca = fn => () => { fn(); gravarCfg(); pintar(); }, some = fn => () => { mostrarPainel(false); fn(); };
   $('painel').replaceChildren(
     item('timer', m.timer ? `Timer ${m.timer} s` : 'Timer', m.timer, troca(() => { m.timer = {0: 3, 3: 10, 10: 0}[m.timer]; }), m.timer ? m.timer + ' s' : null),
-    item('mic', m.voz ? 'Voz ligada' : 'Voz', m.voz, troca(() => { m.voz = !m.voz; m.voz ? ligarVoz() : desligarVoz(); })),
+    item('mic', cfg.voz ? 'Voz ligada' : 'Voz', cfg.voz, troca(() => { cfg.voz = !cfg.voz; if (cfg.modo === 'grupo') cfg.vozGrupo = cfg.voz; surdas = 0; cfg.voz ? ligarVoz() : desligarVoz(); })),
     ...(cfg.modo === 'video' ? [item('mic', m.som ? 'Com som' : 'Sem som', m.som, troca(() => { m.som = !m.som; }), 'Som')] : [item('seq', m.seq > 1 ? '3 seguidas' : 'Sequência', m.seq > 1, troca(() => { m.seq = m.seq > 1 ? 1 : 3; }), m.seq > 1 ? '3×' : null)]),
     item('carimbo', m.carimbo ? 'Com carimbo' : 'Sem carimbo', m.carimbo, troca(() => { m.carimbo = !m.carimbo; })),
     item('grade', 'Grade', cfg.grade, troca(() => { cfg.grade = !cfg.grade; })),
@@ -45,11 +45,14 @@ function mostrarPainel(sim) { $('painel').hidden = !sim; $('bMais').setAttribute
 
 function trocarModo(m) {
   if (gravador || contando) return;
+  const outra = (cfg.modo === 'video') !== (m === 'video');      // vídeo e foto pedem formatos diferentes à câmera
   cfg.modo = m;
+  if (m === 'grupo' && cfg.vozGrupo) cfg.voz = true;             // uma vez ligada, a voz segue ligada: no iOS 27, parar e voltar deixa a escuta surda
   gravarCfg();
   $('aviso').hidden = true;
   pintar();
-  modo().voz ? ligarVoz() : desligarVoz();
+  if (cfg.voz) ligarVoz();
+  if (outra) abrirCamera();
   mostrarNivel();
   acordado();
 }
@@ -122,9 +125,19 @@ function abrirAjustes() {
     el('h3', {}, 'Fotos e vídeo'), chave('Resolução máxima', '12 megapixels. Desligado: 7 megapixels, arquivos menores', cfg.max, v => { cfg.max = v; }), chave('Salvar também sem carimbo', 'Vão as duas para o app Fotos', cfg.limpas, v => { cfg.limpas = v; }), chave('Vídeo com som', '', cfg.video.som, v => { cfg.video.som = v; }),
     el('h3', {}, 'O que dizer com a voz ligada'), el('ul', {}, ...['“cozinha” ou “banheiro da suíte”: muda o cômodo', '“cômodo torre 2”: qualquer nome depois da palavra cômodo', '“foto”: tira a foto', '“observação infiltração no teto”: escreve na última foto', '“não conforme”, “pendente”, “corrigido”: situação da última foto', '“disciplina elétrica”, “obra Casa do Lago”, “zoom dois”, “lanterna”, “gravar vídeo”'].map(t => el('li', {}, t))),
     el('h3', {}, 'Cópia das obras'), botao('Guardar uma cópia', 'Nomes, endereços e cômodos', 'Guardar', guardarCopia), botao('Trazer uma cópia', '', 'Trazer', () => $('arqCopia').click()),
-    el('p', {className: 'dica', style: 'margin-top:26px'}, 'Versão 2. As fotos e as obras ficam só neste iPhone. O endereço é procurado no OpenStreetMap a partir do GPS.'));
+    el('h3', {}, 'Se algo falhar'), botao('Teste da voz e da câmera', 'Mostra o que o iPhone ouviu e o tamanho das fotos', 'Abrir', abrirTeste),
+    el('p', {className: 'dica', style: 'margin-top:26px'}, 'Versão 3. As fotos e as obras ficam só neste iPhone; nada vai para o GitHub, que guarda apenas o programa. O endereço é procurado no OpenStreetMap a partir do GPS.'));
   $('ajustes').hidden = false;
+  navigator.storage?.estimate?.().then(e => $('aCorpo').lastChild.append(` Espaço usado: ${Math.round(e.usage / 1e6)} MB. O iPhone deixa este app usar até ${Math.round(e.quota / 1e9)} GB.`)).catch(() => {});
 }
+
+/** Registro do que o iPhone ouviu e das últimas fotos, para mandar um print quando algo falha. */
+function abrirTeste() {
+  perguntar('Teste da voz e da câmera', cfg.voz ? 'Fale “foto”, espere 3 segundos e fale “cozinha”. O que o iPhone ouvir aparece aqui; nesta tela os comandos não fazem nada.' : 'Ligue a Voz no botão ••• e volte aqui para testar.', [
+    ['Enviar o registro', () => { const a = new File([navigator.userAgent + '\n' + diario.join('\n')], 'Registro da câmera de obra.txt', {type: 'text/plain'}); navigator.canShare?.({files: [a]}) ? navigator.share({files: [a]}).catch(() => {}) : recado('Mande um print desta tela.'); }, 'outro'], ['Fechar', null, 'grande']], el('pre', {id: 'registro'}));
+  mostrarTeste();
+}
+function mostrarTeste() { const r = $('registro'); if (r?.offsetParent) r.textContent = diario.slice(-14).join('\n') || 'Nada ainda.'; }
 async function carregarLogo() { const l = await imagens('logo').catch(() => null); LOGO = l ? await abrirImagem(new Blob([l.limpa], {type: 'image/png'})) : null; }
 $('arqLogo').onchange = async e => {
   const a = e.target.files[0];
@@ -204,7 +217,7 @@ $('bFlash').onclick = () => trocarFlash();
 $('bMais').onclick = () => mostrarPainel($('painel').hidden);
 $('bObra').onclick = () => { mostrarPainel(false); abrirObras(o => { if (!modo().carimbo) { modo().carimbo = true; gravarCfg(); } escolherObra(o); pintar(); }); };
 $('bFotos').onclick = async () => { mostrarPainel(false); await fila; if (fotos.length) abrirEditor(fotos.at(-1).id); else abrirGaleria(); };
-$('bAnotar').onclick = () => { $('aviso').hidden = true; if (ultima && !ultima.obra && ultima.carimbo) { const f = ultima; abrirObras(o => { escolherObra(o); pintar(); mudarFoto(f, g => porObra(g, o)); recado('Obra escrita na foto'); }); } else if (ultima) abrirEditor(ultima.id, ultima.tipo === 'video' ? '' : 'seta'); };
+$('bAnotar').onclick = async () => { $('aviso').hidden = true; if (ultima && !ultima.carimbo && !ultima.obra) { const ids = ultimas.map(f => f.id); await fila; prepararEnvio(ids); } else if (ultima && !ultima.obra && ultima.carimbo) { const f = ultima; abrirObras(o => { escolherObra(o); pintar(); mudarFoto(f, g => porObra(g, o)); recado('Obra escrita na foto'); }); } else if (ultima) abrirEditor(ultima.id, ultima.tipo === 'video' ? '' : 'seta'); };
 $('bAngulo').onclick = largarAngulo;
 $('scTentar').onclick = abrirCamera;
 $('scIphone').onclick = () => $('arqCamera').click();
@@ -220,16 +233,17 @@ $('visor').addEventListener('pointermove', e => { if (!dedos.has(e.pointerId)) r
 for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('visor').addEventListener(t, e => { dedos.delete(e.pointerId); pinca = null; });
 
 // o toque libera o som, a voz e o sensor (o iPhone só deixa começar depois de um toque)
-document.addEventListener('click', () => { if (!som) bip(1, .01); if (modo().voz && !ouvido) ligarVoz(); if (cfg.gira || cfg.nivel) ligarSensor().then(sim => sim && cfg.nivel && $('nivel').hidden && mostrarNivel()); }, {capture: true});
+document.addEventListener('click', () => { if (!som) bip(1, .01); if (cfg.voz) ligarVoz(); if (cfg.gira || cfg.nivel) ligarSensor().then(sim => sim && cfg.nivel && $('nivel').hidden && mostrarNivel()); }, {capture: true});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') { contando = false; pararVideo(); desligarVoz(); guardarEditor(); return; }
+  setTimeout(() => cfg.voz && ligarVoz(), 900);
   setTimeout(() => { if (document.visibilityState === 'visible' && (!faixa || faixa.readyState !== 'live' || faixa.muted)) abrirCamera(); }, faixa?.readyState === 'live' ? 900 : 0);
   acordado();
 });
 addEventListener('resize', () => { encaixar(); if (E) redesenhar(); });
 
 let trava = null;
-async function acordado() { try { await trava?.release(); trava = cfg.modo !== 'obra' || modo().voz ? await navigator.wakeLock?.request('screen') : null; } catch { trava = null; } }
+async function acordado() { try { await trava?.release(); trava = cfg.modo !== 'obra' || cfg.voz ? await navigator.wakeLock?.request('screen') : null; } catch { trava = null; } }
 
 (async function comecar() {
   pintar();

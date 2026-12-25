@@ -244,7 +244,38 @@ function blocoIfd(entradas, base) {
   });
   return [...new Uint8Array(v.buffer), ...dados];
 }
-function montarExif(f) {
+const CAMERA0 = [0x010F, 0x0110], CAMERA1 = [0x829A, 0x829D, 0x8822, 0x8827, 0x9201, 0x9202, 0x9203, 0x9204, 0x9207, 0x9209, 0x920A, 0xA001, 0xA402, 0xA403, 0xA405, 0xA432, 0xA433, 0xA434];
+/** Lê do JPEG da câmera a posição e os dados da lente (modelo, exposição, ISO…), já na ordem de bytes que montarExif usa. */
+function lerExif(dados) {
+  const v = new DataView(dados), sai = {volta: 0, ifd0: [], exif: [], cortes: []};
+  try {
+    for (let p = 2; p + 4 < v.byteLength && v.getUint8(p) === 0xFF && v.getUint8(p + 1) !== 0xDA;) {
+      const tam = v.getUint16(p + 2) + 2;
+      if (v.getUint8(p + 1) === 0xE1 && v.getUint32(p + 4) === 0x45786966) {
+        const t = p + 10, le = v.getUint16(t) === 0x4949, larg = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8}, passo = {3: 2, 4: 4, 5: 4, 9: 4, 10: 4};
+        const ler = (onde, quer, guarda) => {
+          let sub = 0;
+          for (let i = 0, n = v.getUint16(t + onde, le); i < n; i++) {
+            const e = t + onde + 2 + i * 12, tag = v.getUint16(e, le), tipo = v.getUint16(e + 2, le), q = v.getUint32(e + 4, le), b = q * (larg[tipo] || 0);
+            if (tag === 0x8769) sub = v.getUint32(e + 8, le);
+            if (tag === 0x0112) sai.volta = {1: 0, 6: 1, 3: 2, 8: 3}[v.getUint16(e + 8, le)] ?? 0;
+            if (!quer.includes(tag) || !b || b > 200) continue;
+            const o = b > 4 ? t + v.getUint32(e + 8, le) : e + 8, bytes = [...new Uint8Array(dados, o, b)], k = passo[tipo];
+            if (k && !le) for (let x = 0; x < b; x += k) bytes.splice(x, k, ...bytes.slice(x, x + k).reverse());
+            guarda.push([tag, tipo, q, bytes]);
+          }
+          return sub;
+        };
+        const sub = ler(v.getUint32(t + 4, le), CAMERA0, sai.ifd0);
+        if (sub) ler(sub, CAMERA1, sai.exif);
+        sai.cortes.push([p, p + tam]);
+      }
+      p += tam;
+    }
+  } catch { /* EXIF fora do padrão: segue sem ele */ }
+  return sai;
+}
+function montarExif(f, volta = 0, cam = {ifd0: [], exif: []}) {
   const txt = (tag, s) => { const b = [...new TextEncoder().encode(s), 0]; return [tag, 2, b.length, b]; };
   const windows = (tag, s) => { const b = []; for (let i = 0; i <= s.length; i++) { const c = i < s.length ? s.charCodeAt(i) : 0; b.push(c & 255, c >> 8); } return [tag, 1, b.length, b]; };
   const l32 = n => [n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24], curto = (tag, n) => [tag, 3, 1, [n & 255, n >> 8]];
@@ -253,24 +284,26 @@ function montarExif(f) {
   const x = ficha(f), titulo = f.obra ? `Obra: ${f.obra}${f.comodo ? ' - ' + f.comodo : ''}` : f.comodo;
   const recados = [f.disciplina, f.situacao, f.endereco, f.obs, ...x.notas.map(n => n.texto)].filter(t => t && t.trim()).join('; ');
   const comentario = [...new TextEncoder().encode('ASCII\0\0\0' + asciiJson(x))];
-  const ifd0 = (pExif, pGps) => blocoIfd([curto(0x0112, 1), txt(0x0131, 'Camera de Obra'), txt(0x0132, data),
+  const ifd0 = (pExif, pGps) => blocoIfd([curto(0x0112, [1, 6, 3, 8][volta]), ...cam.ifd0, txt(0x0131, 'Camera de Obra'), txt(0x0132, data),
     ...(titulo ? [txt(0x010E, titulo + (recados ? '. ' + recados : '')), windows(0x9C9B, titulo)] : []), ...(recados ? [windows(0x9C9C, recados)] : []), ...(cfg.carimbo.resp ? [txt(0x013B, cfg.carimbo.resp)] : []),
     [0x8769, 4, 1, l32(pExif)], ...(f.lat != null ? [[0x8825, 4, 1, l32(pGps)]] : [])], 8);
-  const exif = base => blocoIfd([[0x9000, 7, 4, [48, 50, 51, 50]], txt(0x9003, data), txt(0x9004, data), txt(0x9010, fuso), txt(0x9011, fuso), txt(0x9012, fuso), [0x9286, 7, comentario.length, comentario]], base);
+  const exif = base => blocoIfd([[0x9000, 7, 4, [48, 50, 51, 50]], txt(0x9003, data), txt(0x9004, data), txt(0x9010, fuso), txt(0x9011, fuso), txt(0x9012, fuso), [0x9286, 7, comentario.length, comentario], ...cam.exif], base);
   const gms = v => { v = Math.abs(v); const g = Math.floor(v), mi = Math.floor((v - g) * 60), s = ((v - g) * 60 - mi) * 60; return [[g, 1], [mi, 1], [Math.round(s * 10000), 10000]]; };
   const gps = base => f.lat == null ? [] : blocoIfd([[0, 1, 4, [2, 3, 0, 0]], txt(1, f.lat < 0 ? 'S' : 'N'), fracoes(2, gms(f.lat)), txt(3, f.lon < 0 ? 'W' : 'E'), fracoes(4, gms(f.lon)),
     ...(f.altitude != null ? [[5, 1, 1, [f.altitude < 0 ? 1 : 0]], fracoes(6, [[Math.round(Math.abs(f.altitude) * 10), 10]])] : []), ...(f.precisao ? [fracoes(0x1F, [[Math.round(f.precisao * 100), 100]])] : [])], base);
   const pExif = 8 + ifd0(0, 0).length, pGps = pExif + exif(pExif).length;
   const tiff = [0x49, 0x49, 42, 0, 8, 0, 0, 0, ...ifd0(pExif, pGps), ...exif(pExif), ...gps(pGps)], tam = tiff.length + 8;
-  if (tam > 65000) return montarExif({...f, obs: f.obs.slice(0, 300), notas: f.notas.filter(n => n.texto).slice(0, 10).map(n => ({t: 'seta', texto: n.texto.slice(0, 200)}))});     // limite do JPEG
+  if (tam > 65000) return montarExif({...f, obs: f.obs.slice(0, 300), notas: f.notas.filter(n => n.texto).slice(0, 10).map(n => ({t: 'seta', texto: n.texto.slice(0, 200)}))}, volta, cam);     // limite do JPEG
   return new Uint8Array([0xFF, 0xE1, tam >> 8, tam & 255, 0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff]);
 }
-/** Põe os dados logo no começo do JPEG. */
-function comExif(dados, f) {
-  const j = new Uint8Array(dados), seg = montarExif(f), out = new Uint8Array(j.length + seg.length);
-  out.set(j.subarray(0, 2));
-  out.set(seg, 2);
-  out.set(j.subarray(2), 2 + seg.length);
+/** Põe os dados no começo do JPEG, no lugar dos que ele tinha. quartos: voltas a mais para endireitar. de: arquivo da câmera de onde vêm os dados da lente. */
+function comExif(dados, f, quartos = 0, de = dados) {
+  const j = new Uint8Array(dados), tem = lerExif(dados), seg = montarExif(f, (tem.volta + quartos) % 4, de === dados ? tem : lerExif(de)), partes = [j.subarray(0, 2), seg];
+  let p = 2;
+  for (const [a, b] of tem.cortes) { partes.push(j.subarray(p, a)); p = b; }
+  partes.push(j.subarray(p));
+  const out = new Uint8Array(partes.reduce((s, x) => s + x.length, 0));
+  partes.reduce((o, x) => (out.set(x, o), o + x.length), 0);
   return out.buffer;
 }
 /** Vídeo MP4: os dados vão numa caixa livre no fim do arquivo, que os tocadores ignoram. */

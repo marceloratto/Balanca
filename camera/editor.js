@@ -58,7 +58,7 @@ async function trocarImagem(limpa) { E.limpa = limpa; const velha = E.crua; if (
 function pintarEditor() {
   const {f} = E, video = f.tipo === 'video', lista = listaDoEditor(), n = lista.findIndex(x => x.id === f.id);
   $('eTitulo').textContent = dataHora(f.quando, f.fuso);
-  $('ePos').textContent = lista.length > 1 ? `${n + 1} de ${lista.length}` : '';
+  $('ePos').textContent = [lista.length > 1 && `${n + 1} de ${lista.length}`, megapixels(f)].filter(Boolean).join(' · ');
   $('eDesfazer').hidden = !E.pilha.length;
   const dado = (rotulo, valor, abrir, falta) => el('button', {className: valor ? '' : falta ? 'falta' : 'vazio', onclick: abrir}, valor || '+ ' + rotulo);
   const mexe = fn => v => { fn(v); E.sujo = true; pintarEditor(); redesenhar(); };
@@ -328,7 +328,9 @@ async function girar() {
   mudou(antes);
 }
 async function cortar() {
-  const antes = instante(), {f} = E, p = E.quina.p.map(([x, y]) => [x * f.larg, y * f.alt]), d = (a, b) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]), h = homografia(p, cantos(1, 1));
+  const antes = instante(), {f} = E, lado = Math.max(f.larg, f.alt), teto = cfg.max ? 4032 : 3000;
+  if (lado > teto) { f.larg = Math.round(f.larg * teto / lado); f.alt = Math.round(f.alt * teto / lado); }                 // o corte trabalha no tamanho que o iPhone consegue desenhar
+  const p = E.quina.p.map(([x, y]) => [x * f.larg, y * f.alt]), d = (a, b) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]), h = homografia(p, cantos(1, 1));
   let l = Math.max(d(0, 1), d(3, 2)), a = Math.max(d(1, 2), d(0, 3));
   const reto = p.every(([x, y], i) => Math.abs(x - p[[3, 2, 1, 0][i]][0]) < 3 && Math.abs(y - p[[1, 0, 3, 2][i]][1]) < 3);
   if (!reto && h) {                                              // vista de lado: acerta a proporção de verdade

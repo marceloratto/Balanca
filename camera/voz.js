@@ -49,34 +49,82 @@ function entender(dito, lista = {comodos: [], obras: []}) {
   return acoes;
 }
 
-let ouvido = null, ouvindo = false, usadas = [], tPausa = 0, tEntendi = 0;
+// No iOS 27 a escuta tem dois defeitos conhecidos (WebKit 321436 e o recomeço do texto depois de uma pausa):
+// 1. depois da primeira sessão, as seguintes podem ficar surdas. Contorno: manter uma sessão só, e antes de cada nova o app fala uma frase curta.
+// 2. depois de uma pausa, o texto recomeça do zero no mesmo resultado, sem avisar. Por isso ouvir() percebe o recomeço.
+let sessao = null, ligando = false, ouvindo = false, vistas = {}, tPausa = 0, tEntendi = 0, surdas = 0, ultimoDisparo = 0;
+const diario = [];                   // últimos acontecimentos, para a tela de teste
+function anotar(t) { diario.push(`${soHora(Date.now(), -new Date().getTimezoneOffset())}:${dois(new Date().getSeconds())} ${t}`); if (diario.length > 60) diario.shift(); mostrarTeste(); }
 
-function ligarVoz() {
-  if (ouvido || !modo().voz || gravador) return;
-  if (!Voz) { modo().voz = false; pintar(); recado('Este iPhone não oferece comando de voz para o app. O timer continua funcionando.'); return; }
-  const r = ouvido = new Voz();
+/** O iPhone fala uma frase. Termina quando ela acaba, ou em 4 s se ele não avisar. */
+function falar(texto) {
+  return new Promise(ok => {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return ok();
+    const u = new SpeechSynthesisUtterance(texto), fim = () => { clearTimeout(t); ok(); }, t = setTimeout(() => { speechSynthesis.cancel(); ok(); }, 4000);
+    u.lang = 'pt-BR';
+    u.onend = u.onerror = fim;
+    speechSynthesis.speak(u);
+  });
+}
+async function ligarVoz() {
+  if (sessao || ligando || !cfg.voz || gravador || document.visibilityState !== 'visible') return;
+  if (!Voz) { cfg.voz = false; pintar(); recado('Este iPhone não oferece comando de voz para o app. O timer continua funcionando.'); return; }
+  ligando = true;
+  pintarVoz();
+  await falar('Estou ouvindo, pode falar');
+  await espera(400);
+  ligando = false;
+  if (cfg.voz && !gravador && document.visibilityState === 'visible') abrirSessao(); else pintarVoz();
+}
+function abrirSessao() {
+  const r = new Voz(), s = sessao = {r, inicio: Date.now(), ouviu: false};
   r.lang = 'pt-BR';
   r.continuous = true;
   r.interimResults = true;
-  r.onstart = () => { ouvindo = true; usadas = []; pintarVoz(); };
-  r.onresult = e => { for (let k = e.resultIndex; k < e.results.length; k++) ouvir(k, e.results[k][0].transcript, e.results[k].isFinal); };
+  r.onstart = () => { ouvindo = true; vistas = {}; anotar('começou a ouvir'); pintarVoz(); };
+  r.onspeechstart = () => anotar('ouviu alguém falando');
+  r.onresult = e => {
+    s.ouviu = true;
+    surdas = 0;
+    for (let k = e.resultIndex; k < e.results.length; k++) { const t = e.results[k][0].transcript; anotar(`[${k}${e.results[k].isFinal ? ' fim' : ''}] ${t || '(vazio)'}`); ouvir(k, t, e.results[k].isFinal); }
+  };
   r.onerror = e => {
-    if (e.error !== 'not-allowed' && e.error !== 'service-not-allowed') return;
-    modo().voz = false;
+    anotar(`erro: ${e.error} ${e.message || ''}`);
+    if (e.error !== 'not-allowed' && e.error !== 'service-not-allowed') return setTimeout(() => acabou(s), 600);
+    cfg.voz = false;
     gravarCfg();
     desligarVoz();
     pintar();
     perguntar('O iPhone não liberou a voz', 'Confira se a Siri e o Ditado estão ligados em Ajustes e, quando o app perguntar, permita o Microfone e o Reconhecimento de Fala. O timer funciona sem isso.', [['Entendi', null, 'grande']]);
   };
-  r.onend = () => { ouvindo = false; pintarVoz(); if (ouvido === r) setTimeout(() => { if (ouvido === r) try { r.start(); } catch { /* já está ouvindo */ } }, 250); };
-  try { r.start(); } catch { /* tenta de novo no próximo toque */ }
+  r.onend = () => acabou(s);
+  try { r.start(); } catch (e) { anotar('não começou: ' + e.message); acabou(s); }
   pintarVoz();
 }
-function desligarVoz() { const r = ouvido; ouvido = null; ouvindo = false; clearTimeout(tPausa); try { r?.abort(); } catch { /* já parou */ } pintarVoz(); }
+/** A sessão terminou sozinha. Se nem chegou a ouvir, o iPhone pode ter ficado surdo: espera mais a cada vez. */
+function acabou(s) {
+  if (sessao !== s) return;
+  sessao = null;
+  ouvindo = false;
+  if (!s.ouviu) surdas++;
+  anotar(`parou de ouvir depois de ${Math.round((Date.now() - s.inicio) / 1000)} s${s.ouviu ? '' : ', sem ouvir nada'}`);
+  pintarVoz();
+  setTimeout(ligarVoz, surdas > 1 ? 45000 : 500);
+}
+function desligarVoz() { const s = sessao; sessao = null; ouvindo = false; clearTimeout(tPausa); if (s) { anotar('desligada'); try { s.r.abort(); } catch { /* já parou */ } } pintarVoz(); }
 
 /** Cada palavra é usada uma vez só. "Foto" vale na hora; o resto espera a pessoa terminar a frase. */
 function ouvir(k, dito, final) {
-  const palavras = dito.split(/\s+/).filter(Boolean), novas = palavras.slice(usadas[k] || 0);
+  const agora = Date.now(), palavras = dito.split(/\s+/).filter(Boolean), n = palavras.map(plano), v = vistas[k] ??= {n: [], palavras: [], usadas: 0, hora: agora}, pausa = agora - v.hora;
+  const menor = Math.min(n.length, v.n.length), comum = n.filter((x, i) => i < menor && x === v.n[i]).length, igual = menor === n.length && comum === menor;      // igual ou só o começo do que já tinha vindo
+  if (v.n.length && !final && (igual ? pausa > 1500 : pausa > 700 && comum < menor * .6)) {          // o iPhone recomeçou o texto: é outra frase
+    clearTimeout(tPausa);
+    const sobra = v.palavras.slice(v.usadas).join(' ');
+    v.usadas = 0;
+    if (sobra) cumprir(sobra);
+  }
+  Object.assign(v, {n, palavras, hora: agora});
+  const novas = palavras.slice(v.usadas);
   if (!novas.length) return;
   clearTimeout(tPausa);
   const emObs = novas.findIndex(p => OBS.includes(plano(p)));
@@ -84,12 +132,16 @@ function ouvir(k, dito, final) {
   novas.forEach((p, i) => { if (DISPARO.includes(plano(p)) && (emObs < 0 || i < emObs)) ate = i; });
   if (final) ate = novas.length - 1;
   if (ate >= 0) {
-    usadas[k] = (usadas[k] || 0) + ate + 1;
+    v.usadas += ate + 1;
     cumprir(novas.slice(0, ate + 1).join(' '));
   }
   if (!final && ate < novas.length - 1) {
     pintarVoz(novas.slice(ate + 1).join(' '));
-    tPausa = setTimeout(() => ouvir(k, dito, true), 1400);       // pausa na fala: vale como fim da frase
+    tPausa = setTimeout(() => {                                  // pausa na fala: vale como fim da frase
+      const resto = v.palavras.slice(v.usadas).join(' ');
+      v.usadas = v.palavras.length;
+      if (resto) cumprir(resto);
+    }, 1200);
   }
 }
 
@@ -100,7 +152,7 @@ const mudarFoto = (f, muda) => processar(async () => { const g = fotos.find(x =>
 function cumprir(dito) {
   if (!$('editor').hidden || !$('galeria').hidden || !$('pergunta').hidden) return;
   for (const {a, v} of entender(dito, {comodos: listaComodos(), obras: obras.map(o => o.nome)})) {
-    if (a === 'foto') { if (cfg.modo === 'video') continue; pintarVoz('Foto', true); if (!contando && !tirando) disparar(cfg.modo === 'grupo' ? modo().timer || 3 : modo().timer); }
+    if (a === 'foto') { if (cfg.modo === 'video') continue; if (Date.now() - ultimoDisparo < 1500) continue; ultimoDisparo = Date.now(); pintarVoz('Foto', true); if (!contando && !tirando) disparar(cfg.modo === 'grupo' ? modo().timer || 3 : modo().timer); }
     else if (cfg.modo === 'grupo') continue;                     // em grupo, conversa solta não muda nada
     else if (a === 'comodo') { escolherComodo(v); pintar(); pintarVoz('Cômodo: ' + v, true); bip(660, .06, .12); }
     else if (a === 'obra') { escolherObra(obras.find(o => o.nome === v)); pintar(); pintarVoz('Obra: ' + v, true); bip(660, .06, .12); }
@@ -122,11 +174,11 @@ function cumprir(dito) {
 
 function pintarVoz(texto, entendi) {
   const b = $('faixaVoz');
-  b.hidden = !modo().voz || !!gravador;
+  b.hidden = !cfg.voz || !!gravador;
   if (b.hidden) return;
   if (!texto && b.classList.contains('entendi') && Date.now() < tEntendi) return;                 // deixa ler o que foi entendido
   b.classList.toggle('entendi', !!entendi);
   b.classList.toggle('parada', !ouvindo);
   if (entendi) { tEntendi = Date.now() + 2200; setTimeout(() => { if (Date.now() >= tEntendi) { b.classList.remove('entendi'); pintarVoz(); } }, 2300); }
-  b.replaceChildren(icone('mic'), el('span', {}, texto || (cfg.modo === 'grupo' ? `Diga “foto”: dispara em ${modo().timer || 3} s` : 'Diga o cômodo, “foto” ou “observação…”')));
+  b.replaceChildren(icone('mic'), el('span', {}, texto || (ligando ? 'Preparando a escuta…' : !ouvindo ? (surdas > 1 ? 'O iPhone parou de ouvir. Feche o app e abra de novo.' : 'Toque na tela para voltar a ouvir') : cfg.modo === 'grupo' ? `Diga “foto”: dispara em ${modo().timer || 3} s` : 'Diga o cômodo, “foto” ou “observação…”')));
 }
