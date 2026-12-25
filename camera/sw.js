@@ -1,7 +1,8 @@
 // Faz o app abrir na obra mesmo sem internet. Com internet, a página é sempre a mais nova.
 // Ao mudar qualquer arquivo, suba VERSAO aqui e o ?v= no index.html: página e código nunca se misturam.
-const VERSAO = '1', CAIXA = 'camera-de-obra-' + VERSAO;
-const ARQUIVOS = ['./', `carimbo.js?v=${VERSAO}`, `app.js?v=${VERSAO}`, 'manifest.webmanifest', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
+const VERSAO = '2', CAIXA = 'camera-de-obra-' + VERSAO;
+const ARQUIVOS = ['./', ...['estilo.css', 'dados.js', 'medir.js', 'carimbo.js', 'tela.js', 'camera.js', 'voz.js', 'editor.js', 'fotos.js', 'relatorio.js', 'app.js'].map(a => `${a}?v=${VERSAO}`),
+  'manifest.webmanifest', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CAIXA).then(c => c.addAll(ARQUIVOS.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('camera-de-obra-') && k !== CAIXA).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

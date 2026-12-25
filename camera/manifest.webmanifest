@@ -1,3 +1,3 @@
-{"name":"Câmera de Obra","short_name":"Câmera de Obra","lang":"pt-BR","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#11161b","theme_color":"#11161b",
+{"name":"Câmera de Obra","short_name":"Câmera de Obra","lang":"pt-BR","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#000000","theme_color":"#000000",
 "description":"Foto já com o nome da obra, o endereço, a data e setas com observação.",
 "icons":[{"src":"icone-192.png","sizes":"192x192","type":"image/png"},{"src":"icone-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
